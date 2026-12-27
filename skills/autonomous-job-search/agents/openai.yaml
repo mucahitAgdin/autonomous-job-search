@@ -1,0 +1,4 @@
+interface:
+  display_name: "Autonomous Job Search"
+  short_description: "Discover jobs and track authorized applications"
+  default_prompt: "Use $autonomous-job-search to find jobs and track employer responses."

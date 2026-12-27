@@ -1,0 +1,2 @@
+# Contributing
+Use synthetic candidate, job and email fixtures. Add tests for adapter auth boundaries, ambiguous receipt and credential redaction. Do not scrape against terms, bypass security, commit secrets, fabricate credentials or send real test applications. Provide official API docs and explicit mocked-vs-live test status. Keep SKILL.md concise and provider adapters separate. Confirm license before public contributions.

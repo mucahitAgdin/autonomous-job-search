@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "autonomous-job-search"
+version = "0.2.0"
+description = "Provider-neutral, private job-search Agent Skill and CLI"
+requires-python = ">=3.11"
+dependencies = []
+[project.optional-dependencies]
+pdf = ["pypdf>=5,<7"]
+candidate = ["mcp>=1.10,<2"]
+[project.scripts]
+ajs = "ajs.cli:main"
+[tool.setuptools.packages.find]
+where = ["skills/autonomous-job-search/scripts"]
+include = ["ajs*"]

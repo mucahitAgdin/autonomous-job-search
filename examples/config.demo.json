@@ -1,0 +1,33 @@
+{
+  "fixtures": [
+    "examples/jobs.json"
+  ],
+  "boards": [],
+  "himalayas": false,
+  "window": {
+    "start": "00:00",
+    "end": "23:59",
+    "days": [
+      "mon",
+      "tue",
+      "wed",
+      "thu",
+      "fri",
+      "sat",
+      "sun"
+    ],
+    "timezone": "UTC"
+  },
+  "limits": {
+    "batch_size": 25,
+    "daily_jobs": 200,
+    "daily_requests": 40,
+    "daily_applications": 5,
+    "daily_batches": 8,
+    "max_source_pages": 3,
+    "model_tokens": 0,
+    "model_cost_microusd": 0
+  },
+  "monitor_interval_minutes": 60,
+  "scheduled_execute": false
+}

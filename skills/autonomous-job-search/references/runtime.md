@@ -1,0 +1,7 @@
+# Runtime
+Use bundled Python 3.11+ script with private state (replace path):
+    python /path/to/autonomous-job-search/scripts/ajs_cli.py --state /private/state.sqlite onboard
+    python /path/to/autonomous-job-search/scripts/ajs_cli.py --state /private/demo.sqlite onboard --demo
+    python /path/to/autonomous-job-search/scripts/ajs_cli.py --state /private/demo.sqlite tick discovery
+Commands: window-status, settings "Every day from 15:00 to 18:00, Europe/Istanbul" --confirm, schedule --start 15:00 --end 18:00 --days all --timezone Europe/Istanbul --confirm, limits --daily-applications 5 --confirm, edit-profile, cost, tick discovery --force (window still enforced), tick monitor, serve --workflow discovery, serve --workflow monitor, handoff JOB_ID, draft JOB_ID, candidate-track JOB_ID (dry preview), record-submission JOB_ID --receipt ID --evidence TEXT --confirm, resolve-action ID --confirm, status/export/pause/resume/revoke/delete --confirm, consent email grant/revoke --confirm. Use --state throughout.
+Local batch and request/application counts persisted; no runtime LLM. No host model cost control; do not run a host model idle loop. Manual review remains default. Store candidate data privately. Trusted adapter only with verified source, policy and material answers; unknown receipt never auto-retry. Cloud setup requires actual VM, permissions and verified provider connections; client installation is not scheduling infrastructure.

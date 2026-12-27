@@ -1,0 +1,21 @@
+{
+  "$schema":"https://json-schema.org/draft/2020-12/schema",
+  "type":"object",
+  "required":["window","limits"],
+  "$defs":{
+    "window":{"type":"object","required":["start","end","days","timezone"],"properties":{"start":{"type":"string","pattern":"^([01][0-9]|2[0-3]):[0-5][0-9]$"},"end":{"type":"string","pattern":"^([01][0-9]|2[0-3]):[0-5][0-9]$"},"days":{"type":"array","minItems":1,"uniqueItems":true,"items":{"enum":["mon","tue","wed","thu","fri","sat","sun"]}},"timezone":{"type":"string","minLength":1}}},
+    "limits":{"type":"object","properties":{"batch_size":{"type":"integer","minimum":1,"maximum":100},"daily_jobs":{"type":"integer","minimum":1},"daily_requests":{"type":"integer","minimum":1},"daily_applications":{"type":"integer","minimum":1,"maximum":100},"daily_batches":{"type":"integer","minimum":1},"max_source_pages":{"type":"integer","minimum":1,"maximum":10},"model_tokens":{"type":"integer","minimum":0},"model_cost_microusd":{"type":"integer","minimum":0}}}
+  },
+  "properties":{
+    "window":{"$ref":"#/$defs/window"},
+    "email_window":{"anyOf":[{"$ref":"#/$defs/window"},{"type":"null"}]},
+    "limits":{"$ref":"#/$defs/limits"},
+    "himalayas":{"type":"boolean"},
+    "boards":{"type":"array"},
+    "scheduled_execute":{"type":"boolean","default":false},
+    "monitor_interval_minutes":{"type":"integer","minimum":15},
+    "email_batch_size":{"type":"integer","minimum":1},
+    "email_provider":{"enum":["gmail","outlook"]},
+    "trusted_authserv":{"type":"string"}
+  }
+}

@@ -1,0 +1,11 @@
+.git
+private
+state
+.env
+*.sqlite*
+*.db*
+__pycache__
+.venv
+tests
+docs
+examples

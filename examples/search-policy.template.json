@@ -1,0 +1,34 @@
+{
+  "candidate_id": "REPLACE_WITH_CONFIRMED_ID",
+  "enabled": true,
+  "mode": "automatic",
+  "scope_type": "search_policy",
+  "expires": "REPLACE_WITH_UTC_EXPIRY_WITHIN_90_DAYS",
+  "sources": [
+    "greenhouse"
+  ],
+  "employer_domains": [
+    "verified-employer.example"
+  ],
+  "verified_employers_only": false,
+  "roles": [
+    "Registered Nurse"
+  ],
+  "countries": [
+    "CA"
+  ],
+  "modes": [
+    "remote"
+  ],
+  "employment_types": [
+    "full-time"
+  ],
+  "share_fields": [
+    "first_name",
+    "last_name",
+    "email",
+    "resume"
+  ],
+  "approved_answers": {},
+  "daily_limit": 3
+}
