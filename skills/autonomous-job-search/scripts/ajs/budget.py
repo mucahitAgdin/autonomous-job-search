@@ -19,11 +19,15 @@ def validate_limits(raw):
     return limits
 
 class Budget:
-    def __init__(self,store,profile,clock=None,window=None):
+    def __init__(self,store,profile,clock=None,window=None,temporary=None):
         self.store=store; self.profile=profile; self.clock=clock or now
         self.config=store.get("config",{}); self.window=window if window is not None else window_for(self.config,profile)
         self.limits=validate_limits(self.config.get("limits",{}))
-        self.initial=active_window(self.window,self.clock()) if self.window else None
+        self.temporary=temporary
+        if temporary:
+            from .models import dt
+            self.initial=(dt(temporary["start"]),dt(temporary["end"]))
+        else:self.initial=active_window(self.window,self.clock()) if self.window else None
         self.id=window_id(self.initial)
     def day(self):
         zone=ZoneInfo((self.window or {}).get("timezone",self.profile["timezone"]))
@@ -31,7 +35,10 @@ class Budget:
     def check(self):
         if self.store.get("paused",False): raise StopBudget("paused")
         if validate_limits(self.store.get("config",{}).get("limits",{}))!=self.limits: raise StopBudget("limits_changed")
-        if self.window:
+        if self.temporary:
+            a,b=self.initial
+            if self.store.get("one_time_window")!=self.temporary or not a<=self.clock()<b:raise StopBudget("outside_one_time_window")
+        elif self.window:
             current=active_window(self.window,self.clock())
             if not current or window_id(current)!=self.id: raise StopBudget("outside_window")
             # Schedule edits cannot silently extend a currently running batch.

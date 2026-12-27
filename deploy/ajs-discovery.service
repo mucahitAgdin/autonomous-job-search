@@ -1,0 +1,15 @@
+[Unit]
+Description=Autonomous Job Search bounded discovery/application runtime
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+UMask=0077
+Environment=AJS_STATE=%h/.local/state/ajs/state.sqlite
+ExecStart=%h/.local/share/ajs/venv/bin/ajs serve --workflow discovery
+Restart=on-failure
+RestartSec=15
+
+[Install]
+WantedBy=default.target

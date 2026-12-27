@@ -115,6 +115,45 @@
       "items": {
         "type": "string"
       }
+    },
+    "approved_adjacent_roles": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "target_countries": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "target_locations": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "industries": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "experience_level": {
+      "type": "string"
+    },
+    "additional_facts": {
+      "type": "string"
+    },
+    "minimum_compensation": {
+      "type": "string"
+    },
+    "working_hours": {
+      "type": "string"
+    },
+    "phone": {
+      "type": "string"
     }
   }
 }

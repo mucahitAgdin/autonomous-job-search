@@ -18,3 +18,7 @@ state/
 *.key
 token*.json
 credentials*.json
+
+*.browser/
+.playwright/
+playwright/.auth/

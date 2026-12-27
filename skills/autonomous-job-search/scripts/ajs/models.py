@@ -32,7 +32,7 @@ def validate_profile(p):
     for k in ("candidate_id","name","email","country","roles","skills","work_authorized","timezone"):
         if k not in p or (not p[k] and k not in {"skills","work_authorized"}):
             raise ValueError(f"Missing profile field: {k}")
-    for field in ("roles","skills","work_authorized","licenses"):
+    for field in ("roles","skills","work_authorized","licenses","approved_adjacent_roles","target_countries","target_locations","industries","modes","employment_types"):
         value=p.get(field,[])
         if not isinstance(value,list) or not all(isinstance(s,str) and s.strip() for s in value): raise ValueError(f"{field} must contain strings")
     if not all(isinstance(p[k],str) and p[k].strip() for k in ("candidate_id","name","email","country","timezone")) or "@" not in p["email"]:
@@ -85,6 +85,8 @@ class Job:
     eligibility_evidence: str = ""
     form_evidence: str = ""
     discovered_at: str = ""
+    industry: str = ""
+    seniority: str = ""
 
     def signature(self):
         return digest(json.dumps([self.source,self.employer,self.title,self.requisition,canonical(self.url),self.description,self.location,self.posted,self.employer_domain,self.source_evidence,self.source_credit],ensure_ascii=False))

@@ -1,0 +1,16 @@
+[Unit]
+Description=Autonomous Job Search read-only employer email monitor
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+UMask=0077
+Environment=AJS_STATE=%h/.local/state/ajs/state.sqlite
+EnvironmentFile=-%h/.config/ajs/email.env
+ExecStart=%h/.local/share/ajs/venv/bin/ajs serve --workflow monitor
+Restart=on-failure
+RestartSec=15
+
+[Install]
+WantedBy=default.target

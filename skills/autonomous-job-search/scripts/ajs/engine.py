@@ -8,7 +8,7 @@ from .matching import evaluate,prepare,title_key,SENSITIVE,normalize,country
 from .adapters import load_submitter,APIError
 from .budget import Budget,StopBudget,bound
 
-FINAL={"SUBMITTED","SUBMISSION_UNVERIFIED","INTERVIEW","ASSESSMENT","OFFER","REJECTED","CLOSED","SIMULATED_SUBMITTED"}
+FINAL={"SUBMITTED","CONFIRMED","SUBMISSION_UNVERIFIED","INTERVIEW","ASSESSMENT","OFFER","REJECTED","CLOSED","SIMULATED_SUBMITTED"}
 
 def scope_base(store,profile,job,adapter):
     auth=store.get("authorization",{})
@@ -41,12 +41,12 @@ def permit(store,profile,job,fields,adapter):
 def source_key(source):
     return source.key() if hasattr(source,"key") else digest(repr((type(source).__name__,getattr(source,"source",None),getattr(source,"board",None),getattr(source,"path",None),getattr(source,"employer",None),getattr(source,"domain",None))))
 
-def discover(store,sources,execute=False,adapter=None,scheduled=False,clock=None):
+def discover(store,sources,execute=False,adapter=None,scheduled=False,clock=None,browser_host=None,temporary=None):
     if store.get("paused",False): return {"paused":True,"real_submissions":0,"simulated_submissions":0,"results":[],"stopped":"paused"}
     profile=store.get("profile")
     if not profile: raise ValueError("Onboard a confirmed candidate first")
     report=Counter(); results=[]; stopped=None; all_done=True
-    budget=Budget(store,profile,clock)
+    budget=Budget(store,profile,clock,temporary=temporary)
     window=budget.id
     use_checkpoint=scheduled and bool(window)
     mode_suffix=":execute" if execute else ":preview"
@@ -64,7 +64,11 @@ def discover(store,sources,execute=False,adapter=None,scheduled=False,clock=None
         with bound(budget):
             budget.check()
             if execute: budget.check_application_cap()
-            if execute and adapter is None:
+            browser_mode=execute and store.get("authorization",{}).get("execution")=="browser"
+            if browser_mode and browser_host is None:
+                from .browser import PlaywrightHost
+                browser_host=PlaywrightHost(store)
+            if execute and adapter is None and not browser_mode:
                 ref=store.get("config",{}).get("submitter")
                 if ref: adapter=load_submitter(ref)
             if use_checkpoint and not store.pending_count():
@@ -93,6 +97,8 @@ def discover(store,sources,execute=False,adapter=None,scheduled=False,clock=None
                     with store.transaction():
                         for job in jobs:
                             try:
+                                if store.get("portal:"+job.id) and store.db.execute("SELECT 1 FROM pending_jobs WHERE id=?",(job.id,)).fetchone():
+                                    report["duplicates_prevented"]+=1;continue
                                 if store.db.execute("SELECT 1 FROM pending_jobs WHERE id=?",(job.id,)).fetchone(): report["duplicates_prevented"]+=1
                                 store.queue(job)
                             except (ValueError,TypeError,KeyError): report["invalid_listings"]+=1
@@ -146,9 +152,35 @@ def discover(store,sources,execute=False,adapter=None,scheduled=False,clock=None
                 if existing:
                     previous=store.row(existing)
                     import json
-                    if json.loads(previous["job"]).get("source")=="himalayas" and job.source!="himalayas":
+                    if json.loads(previous["job"]).get("source")=="himalayas" and job.source!="himalayas" and not (browser_mode and store.get("portal:"+job.id)):
                         report["duplicates_prevented"]+=1;store.unqueue(original);continue
                 seen.update(keys)
+                if not execute and existing and (store.row(existing)["status"] in {"AWAITING_LOGIN","AWAITING_USER","BLOCKED","DRAFT"} or store.get("native:"+existing,{}).get("phase") in {"OPEN","FORM"}):
+                    report["existing_stage_preserved"]+=1;store.unqueue(original);continue
+                if browser_mode:
+                    from .browser import execute_browser,strong_duplicate
+                    if strong_duplicate(store,job):
+                        report["duplicates_prevented"]+=1;store.unqueue(original);continue
+                    # The host can enrich a public ATS job with verified listing evidence.
+                    # An ingested exact portal Job is queued, not inferred from a feed.
+                    if existing and store.row(existing)["status"] in {"AWAITING_LOGIN","AWAITING_USER"} and not store.get("resume:"+job.id,False):
+                        store.unqueue(original);report["waiting"]+=1;continue
+                    store.put("resume:"+job.id,False)
+                    if match["hard"]:
+                        status="SKIPPED";detail={"match":match}
+                    else:
+                        with store.transaction(): jid=store.record(job,"DRAFT",match)
+                        status,detail=execute_browser(store,profile,job,budget,browser_host)
+                        if status=="DUPLICATE":
+                            report["duplicates_prevented"]+=1;store.unqueue(original);continue
+                    jid=store.find(job) or store.record(job,status,match)
+                    if status not in {"SUBMITTED","SIMULATED_SUBMITTED"}:
+                        store.update(jid,status)
+                    store.put("browser_stage:"+jid,detail)
+                    report[{"SUBMITTED":"real_submissions","SIMULATED_SUBMITTED":"simulated_submissions","SKIPPED":"skipped","SUBMISSION_UNVERIFIED":"unverified"}.get(status,status.lower())]+=1
+                    results.append({"id":jid,"employer":job.employer,"title":job.title,"url":job.url,"source":job.source_credit or job.source,"status":status,"rationale":detail})
+                    store.unqueue(original)
+                    continue
                 if execute and adapter and hasattr(adapter,"inspect") and scope_base(store,profile,job,adapter):
                     # Contract: trusted, authorized read-only inspection, never a submit or sensitive answer.
                     try:

@@ -26,6 +26,11 @@ def validate_policy(a,p):
         from .matching import SENSITIVE,normalize
         if any(SENSITIVE.search(normalize(q)) for q in answers): raise ValueError("Sensitive approval not allowed")
     else: raise ValueError("Unknown scope type")
+    if a.get("execution")=="browser":
+        from .browser import profile_digest,resume_digest,SOURCES
+        if a.get("scope_type")!="search_policy" or not set(a["sources"])<=SOURCES:raise ValueError("Browser policy requires independently verified supported discovery sources")
+        a=dict(a,profile_digest=profile_digest(p),resume_sha256=resume_digest(p))
+    elif a.get("execution") not in {None,"integration"}:raise ValueError("Unknown execution method")
     return a
 
 def onboard(store,demo=False,start=None,end=None,tz=None):
@@ -38,13 +43,26 @@ def onboard(store,demo=False,start=None,end=None,tz=None):
         cfg={"window":w,"email_window":None,"limits":validate_limits({"batch_size":3}),"demo_fixture":True,"scheduled_execute":False,"himalayas":False,"monitor_interval_minutes":60}
         auth={"enabled":False,"mode":"review"}
     else:
-        print("Private onboarding. No credentials or CV contents are transmitted. All real destinations default to review/handoff; automatic submission requires independently authorized integration.")
-        name=question("Full name"); email=question("Email"); country=question("Country ISO code (e.g. TR, CA)").upper()
-        tz=question("IANA timezone","Europe/Istanbul")
-        p={"candidate_id":uuid.uuid4().hex,"name":name,"email":email,"country":country,"timezone":tz,"roles":items(question("Target roles (comma-separated)")),"skills":items(question("Confirmed skills (comma-separated)")),"licenses":items(question("Confirmed licenses (blank if none)")),"work_authorized":items(question("Countries with confirmed work authorization")),"modes":items(question("Work mode(s)","remote")),"employment_types":items(question("Employment types","full-time")),"normalized_matching":True,"adjacent_roles":question("Search adjacent roles for review? yes/no","yes").lower()=="yes","confirmed":True}
+        print("Private onboarding. No credentials or CV contents are transmitted. Choose autonomous applications or review-only. Browser execution requires permitted verified portals and a supported private browser host.")
+        name=question("Full name"); email=question("Email"); country=question("Country of residence (ISO code)").upper()
+        tz=question("IANA timezone","UTC")
+        p={"candidate_id":uuid.uuid4().hex,"name":name,"email":email,"country":country,"timezone":tz,"roles":items(question("Target roles (comma-separated)")),"skills":items(question("Confirmed skills (comma-separated)")),"licenses":items(question("Confirmed licenses (blank if none)")),"work_authorized":items(question("Countries with confirmed work authorization")),"modes":items(question("Work modes (remote,hybrid,on-site)")),"employment_types":items(question("Employment types (full-time,part-time,contract,temporary,internship)")),"normalized_matching":True,"adjacent_roles":question("Search adjacent roles for review? yes/no","yes").lower()=="yes","confirmed":True}
         for k,label in (("first_name","First name (for applications)"),("last_name","Last name (for applications)"),("resume_path","Private CV path (optional)"),("phone","Phone (optional)")):
             value=question(label)
             if value:p[k]=value
+        p["target_countries"]=items(question("Target job countries (ISO codes)",country))
+        p["target_locations"]=items(question("Target cities/regions (optional; blank for any)"))
+        p["industries"]=items(question("Target industries (optional)"))
+        p["experience_level"]=question("Experience level (optional)")
+        p["approved_adjacent_roles"]=items(question("Adjacent roles you explicitly want to apply to (optional)"))
+        p["additional_facts"]=question("Additional verified career facts (optional)")
+        p["confirmed_answers"]={}
+        while question("Add a confirmed routine screening answer? yes/no","no").lower()=="yes":
+            label=question("Exact ordinary question")
+            value=question("Verified answer")
+            from .matching import SENSITIVE,normalize
+            if not label or not value or SENSITIVE.search(normalize(label)):print("Not saved: empty or sensitive question");continue
+            p["confirmed_answers"][label]=value
         p["excluded_employers"]=items(question("Excluded employers (optional)"))
         p["minimum_compensation"]=question("Minimum compensation/currency/period, optional")
         p["working_hours"]=question("Work hours constraint, optional")
@@ -52,7 +70,7 @@ def onboard(store,demo=False,start=None,end=None,tz=None):
         days=question("Run days: mon,tue,wed,thu,fri,sat,sun or all","all")
         w=validate_window({"start":start,"end":end,"days":list(DAYS) if days=="all" else items(days.lower()),"timezone":tz})
         limits=validate_limits({"daily_applications":int(question("Daily application limit","5")),"batch_size":int(question("Jobs per batch","25")),"daily_jobs":int(question("Daily jobs processed limit","200")),"daily_requests":int(question("Daily discovery/API request limit","40")),"model_tokens":int(question("Optional daily model token cap (0 = no model)","0")),"model_cost_microusd":int(question("Optional daily model cost cap in micro-US dollars (0 = no model; 1000000 = USD 1)","0"))})
-        cfg={"window":w,"limits":limits,"himalayas":True,"scheduled_execute":False,"monitor_interval_minutes":60,"email_window":None}
+        cfg={"window":w,"limits":limits,"himalayas":"remote" in p["modes"],"scheduled_execute":False,"monitor_interval_minutes":60,"email_window":None}
         provider=question("Read-only email provider (gmail/outlook/none)","none")
         email_approved=False
         if provider in {"gmail","outlook"}:
@@ -62,21 +80,25 @@ def onboard(store,demo=False,start=None,end=None,tz=None):
                 cfg["email_window"]=validate_window({"start":question("Email start HH:MM","08:00"),"end":question("Email stop HH:MM","22:00"),"days":list(DAYS),"timezone":question("Email timezone",tz)})
             email_approved=question("Authorize read-only email once credentials are connected? yes/no","no")=="yes"
         auth={"enabled":False,"mode":"review"}
-        if question("Prepare opt-in search policy for an authorized submitter? yes/no (no adapter enabled here)","no")=="yes":
-            sources=items(question("Permitted adapter sources (e.g. greenhouse)","greenhouse"))
-            domains=items(question("Allowed independently verified employer domains (comma-separated)"))
+        if question("Enable autonomous ordinary applications within an approved policy? yes/no","no").lower()=="yes":
+            sources=["official","greenhouse","lever","ashby"]
+            domains=items(question("Allowed employer domains (optional; blank for independently verified employers)"))
             verified=False
-            if not domains: verified=question("Allow newly found independently verified employers meeting all constraints? yes/no","no")=="yes"
+            if not domains: verified=question("Allow independently verified employers meeting all criteria and permitting automation? yes/no","no").lower()=="yes"
             if domains or verified:
-                auth={"enabled":True,"mode":"automatic","scope_type":"search_policy","candidate_id":p["candidate_id"],"expires":(now()+timedelta(days=int(question("Authorization days (1-90)","30")))).isoformat(),"sources":sources,"employer_domains":domains,"verified_employers_only":verified,"roles":p["roles"],"countries":[country],"modes":p["modes"],"employment_types":p["employment_types"],"share_fields":items(question("Permitted data fields","name,first_name,last_name,email,resume")),"approved_answers":{},"daily_limit":limits["daily_applications"]}
-                validate_policy(auth,p)
+                from .browser import PlaywrightHost
+                auth={"enabled":True,"mode":"automatic","execution":"browser","scope_type":"search_policy","candidate_id":p["candidate_id"],"expires":(now()+timedelta(days=int(question("Authorization days (1-90)","30")))).isoformat(),"sources":sources,"employer_domains":domains,"verified_employers_only":verified,"roles":p["roles"]+p["approved_adjacent_roles"],"countries":p["target_countries"],"modes":p["modes"],"employment_types":p["employment_types"],"share_fields":items(question("Permitted data fields","name,first_name,last_name,email,phone,resume,answers")),"approved_answers":p["confirmed_answers"],"daily_limit":limits["daily_applications"]}
+                auth=validate_policy(auth,p)
+                cfg["scheduled_execute"]=True
+                print("Browser capability (this host):",json.dumps(PlaywrightHost(store).capabilities()))
+                print("Applications without a verified permitted portal or available browser will be tracked as blocked; no unsupported submissions.")
         print(json.dumps({"profile":p,"settings":cfg,"authorization":auth,"email_consent":email_approved},indent=2,ensure_ascii=False))
         if question("Confirm the displayed profile, schedule and scope? Type YES")!="YES": return {"cancelled":True}
     validate_profile(p)
     with store.lock(),store.transaction():
         store.put("profile",p);store.put("config",cfg);store.put("authorization",auth)
         store.put("email_consent",False if demo else email_approved)
-    return {"onboarded":True,"synthetic":demo,"schedule":w,"limits":cfg["limits"],"authorization_enabled":auth["enabled"],"automatic_execution_scheduled":False}
+    return {"onboarded":True,"synthetic":demo,"schedule":w,"limits":cfg["limits"],"authorization_enabled":auth["enabled"],"automatic_execution_scheduled":cfg.get("scheduled_execute",False)}
 
 def parse_schedule(text,existing):
     """Explicit narrow grammar. Host may convert other natural language to structured CLI flags."""
@@ -111,11 +133,11 @@ def edit_profile(store):
     p=store.get("profile")
     if not p: raise ValueError("Onboard first")
     proposed=dict(p)
-    for key,prompt in (("roles","Target roles"),("skills","Confirmed skills"),("work_authorized","Work-authorized countries"),("licenses","Licenses"),("modes","Work modes"),("employment_types","Employment types"),("excluded_employers","Excluded employers")):
+    for key,prompt in (("roles","Target roles"),("approved_adjacent_roles","Approved adjacent roles"),("target_countries","Target countries"),("target_locations","Target cities/regions"),("industries","Target industries"),("skills","Confirmed skills"),("work_authorized","Work-authorized countries"),("licenses","Licenses"),("modes","Work modes"),("employment_types","Employment types"),("excluded_employers","Excluded employers")):
         old=", ".join(p.get(key,[]))
         value=question(prompt+" (comma-separated; type NONE to clear)",old)
         proposed[key]=[] if value=="NONE" else items(value)
-    for key in ("country","timezone","email","name","resume_path","minimum_compensation","working_hours"):
+    for key in ("country","timezone","email","name","resume_path","minimum_compensation","working_hours","experience_level","additional_facts"):
         value=question(key+" (type NONE to clear optional values)",str(p.get(key,"")))
         proposed[key]="" if value=="NONE" else value
     validate_profile(proposed)

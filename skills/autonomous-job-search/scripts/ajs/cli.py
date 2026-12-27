@@ -12,7 +12,8 @@ from .discovery import Himalayas,DemoSource,board_from_host
 from .candidate import save_candidate_job
 from .onboarding import onboard,parse_schedule,parse_limits,validate_policy,edit_profile
 from .schedule import validate_window,window_for,active_window,next_start,window_id,DAYS
-from .budget import validate_limits,DEFAULTS
+from .budget import validate_limits,DEFAULTS,Budget
+from .browser import PlaywrightHost,register,resume_job,validate_portal,auth_base,strong_duplicate
 
 
 def read(path): return json.loads(Path(path).read_text())
@@ -21,7 +22,7 @@ def sources(store):
     config=store.get("config",{})
     result=[]
     if config.get("demo_fixture"): result.append(DemoSource())
-    if config.get("himalayas",not config.get("fixtures") and not config.get("demo_fixture") and "window" in config): result.append(Himalayas(store.get("profile"),validate_limits(config.get("limits",{}))["max_source_pages"]))
+    if config.get("himalayas",not config.get("fixtures") and not config.get("demo_fixture") and "window" in config and "remote" in store.get("profile",{}).get("modes",[])): result.append(Himalayas(store.get("profile"),validate_limits(config.get("limits",{}))["max_source_pages"]))
     for cfg in config.get("boards",[]):
         adapter=ATS(**cfg)
         adapter.employer_verified=bool(store.get("board_evidence:"+cfg["source"]+":"+cfg["board"]))
@@ -30,12 +31,12 @@ def sources(store):
     for path in config.get("fixtures",[]): result.append(FixtureSource(path))
     return result
 
-def run_discovery(store,execute=False,locked=False,scheduled=False):
+def run_discovery(store,execute=False,locked=False,scheduled=False,temporary=None):
     config=store.get("config",{})
-    if not window_for(config,store.get("profile",{})) and not (config.get("fixtures") or config.get("demo_fixture")): raise ValueError("Configure a discovery window first")
+    if not temporary and not window_for(config,store.get("profile",{})) and not (config.get("fixtures") or config.get("demo_fixture")): raise ValueError("Configure a discovery window first")
     if execute and (config.get("fixtures") or config.get("demo_fixture")): raise ValueError("Fixtures cannot execute production submissions")
-    if locked: return discover(store,sources(store),execute,scheduled=scheduled)
-    with store.lock(): return discover(store,sources(store),execute,scheduled=scheduled)
+    if locked: return discover(store,sources(store),execute,scheduled=scheduled,temporary=temporary)
+    with store.lock(): return discover(store,sources(store),execute,scheduled=scheduled,temporary=temporary)
 
 def run_monitor(store,locked=False):
     if not store.get("email_consent",False) or store.get("paused",False): return {"paused_or_not_authorized":True}
@@ -128,6 +129,19 @@ def main(argv=None):
         p=sub.add_parser(cmd); p.add_argument("file")
         if cmd in {"authorize","import-history","confirm-job"}: p.add_argument("--confirm",action="store_true",required=True)
     sub.add_parser("edit-profile")
+    sub.add_parser("capabilities")
+    p=sub.add_parser("enable-auto");p.add_argument("--days",type=int,default=30);p.add_argument("--domains",default="");p.add_argument("--verified-employers",action="store_true");p.add_argument("--confirm",action="store_true")
+    p=sub.add_parser("register-portal");p.add_argument("file");p.add_argument("--verified",action="store_true",required=True)
+    p=sub.add_parser("record-host-job");p.add_argument("file");p.add_argument("--verified",action="store_true",required=True)
+    sub.add_parser("host-search-permit")
+    sub.add_parser("confirm-answer")
+    p=sub.add_parser("resume-application");p.add_argument("id")
+    p=sub.add_parser("browser-login");p.add_argument("id")
+    p=sub.add_parser("run-once");p.add_argument("--minutes",type=int,required=True);p.add_argument("--confirm",action="store_true",required=True);p.add_argument("--native-host",action="store_true")
+    p=sub.add_parser("host-open");p.add_argument("id")
+    for action in ("host-form","host-intent","host-receipt"):
+        p=sub.add_parser(action);p.add_argument("id");p.add_argument("file")
+
     p=sub.add_parser("onboard");p.add_argument("--demo",action="store_true");p.add_argument("--start");p.add_argument("--end");p.add_argument("--timezone")
     p=sub.add_parser("settings");p.add_argument("text",nargs="?");p.add_argument("--confirm",action="store_true");p.add_argument("--email",action="store_true")
     p=sub.add_parser("schedule");p.add_argument("--start",required=True);p.add_argument("--end",required=True);p.add_argument("--days",default="all");p.add_argument("--timezone",required=True);p.add_argument("--email",action="store_true");p.add_argument("--confirm",action="store_true",required=True)
@@ -151,11 +165,124 @@ def main(argv=None):
     if args.cmd=="extract-cv":
         print(extract(args.file));return
     os.umask(0o077)
+    state_path=Path(args.state).expanduser().resolve()
+    if any((parent/".git").exists() for parent in state_path.parents):
+        parser.error("Private state must be outside source repositories")
     store=Store(args.state)
     try:
         cmd=args.cmd
         if cmd=="onboard": emit(onboard(store,args.demo,args.start,args.end,args.timezone))
         elif cmd=="edit-profile": emit(edit_profile(store))
+        elif cmd=="capabilities":
+            provider=store.get("config",{}).get("email_provider")
+            emit({"browser":PlaywrightHost(store).capabilities(),"scheduling":{"local_cli":True,"host_provisioned":False},"email":{"configured_provider":provider,"consent":store.get("email_consent",False),"live_access_verified":False},"note":"Native host browser/session capabilities are separate; check them directly. Browser availability is not site permission."})
+        elif cmd=="enable-auto":
+            p=store.get("profile")
+            if not p:raise ValueError("Onboard first")
+            cfg=store.get("config",{})
+            if not args.domains and not args.verified_employers:raise ValueError("Select employer domains or --verified-employers")
+            a=validate_policy({"enabled":True,"mode":"automatic","execution":"browser","scope_type":"search_policy","candidate_id":p["candidate_id"],"expires":(now()+timedelta(days=args.days)).isoformat(),"sources":["official","greenhouse","lever","ashby"],"employer_domains":[x.strip() for x in args.domains.split(",") if x.strip()],"verified_employers_only":args.verified_employers,"roles":p["roles"]+p.get("approved_adjacent_roles",[]),"countries":p.get("target_countries",[p["country"]]),"modes":p.get("modes",[]),"employment_types":p.get("employment_types",[]),"share_fields":[k for k in ("name","first_name","last_name","email","phone","resume","answers") if k=="email" or p.get({"resume":"resume_path","answers":"confirmed_answers"}.get(k,k))],"approved_answers":p.get("confirmed_answers",{}),"daily_limit":validate_limits(cfg.get("limits",{}))["daily_applications"]},p)
+            if args.confirm:
+                with store.transaction():
+                    cfg["scheduled_execute"]=True;store.put("config",cfg);store.put("authorization",a);store.put("completed_window",None)
+            emit({"policy":a,"saved":args.confirm,"browser":PlaywrightHost(store).capabilities()})
+        elif cmd=="host-search-permit":
+            from .hostbridge import host_budget
+            p=store.get("profile")
+            if not p:raise ValueError("Onboard first")
+            with store.lock():
+                b=host_budget(store,p)
+                if store.get("authorization",{}).get("enabled"):b.check_application_cap()
+                b.reserve("daily_requests")
+                emit({"allowed":True,"expires":b.initial[1].isoformat(),"instruction":"One bounded authorized public discovery/search call. Do not start another without a new permit."})
+        elif cmd=="record-host-job":
+            from .hostbridge import host_budget
+            from .browser import SOURCES
+            data=read(args.file);j=Job(**data["job"])
+            if j.source not in SOURCES or not j.verified or not j.employer_verified or not j.source_evidence:raise ValueError("Independently verified official listing evidence required")
+            with store.lock():
+                b=host_budget(store,store.get("profile"));b.reserve("daily_jobs")
+                if strong_duplicate(store,j):emit({"duplicate":True});return
+                old=store.find(j)
+                if old and store.previously_submitted(old):emit({"duplicate":True});return
+                status=data.get("status","BLOCKED")
+                if status not in {"BLOCKED","AWAITING_LOGIN","AWAITING_USER"}:raise ValueError("Invalid host discovery stage")
+                detail={"blocker":str(data.get("blocker","Portal permission/form not yet established"))[:500]}
+                if status!="BLOCKED":
+                    from .models import canonical
+                    if not data.get("link_evidence") or not data.get("handoff_url"):raise ValueError("Verified official personal handoff link required")
+                    detail["url"]=canonical(data["handoff_url"]);detail["link_evidence"]=str(data["link_evidence"])[:500]
+                jid=store.record(j,status,detail)
+                store.put("browser_stage:"+jid,detail)
+                emit({"id":jid,"status":status,**detail})
+        elif cmd=="confirm-answer":
+            from .matching import SENSITIVE,normalize
+            from .browser import profile_digest,resume_digest
+            p=store.get("profile")
+            if not p:raise ValueError("Onboard first")
+            q=input("Exact ordinary screening question: ").strip();v=input("Verified answer: ").strip()
+            if not q or not v or SENSITIVE.search(normalize(q)):raise ValueError("Sensitive or empty question is not eligible for stored answers")
+            if input("Confirm saving this exact answer and adding it to the current browser scope if permitted? Type YES: ")!="YES":emit({"saved":False});return
+            with store.lock(),store.transaction():
+                a=store.get("authorization",{});old_hash=profile_digest(p)
+                p.setdefault("confirmed_answers",{})[q]=v;store.put("profile",p)
+                if a.get("enabled") and a.get("execution")=="browser" and a.get("profile_digest")==old_hash and a.get("resume_sha256")==resume_digest(p) and dt(a["expires"])>now() and "answers" in a.get("share_fields",[]):
+                    a.setdefault("approved_answers",{})[q]=v;a["profile_digest"]=profile_digest(p);store.put("authorization",a)
+                else:store.put("authorization",{"enabled":False})
+            emit({"saved":True,"policy_enabled":store.get("authorization",{}).get("enabled",False)})
+        elif cmd=="register-portal":
+            p=store.get("profile")
+            if not p:raise ValueError("Onboard first")
+            with store.lock():
+                from .hostbridge import host_budget
+                budget=host_budget(store,p)
+                data=read(args.file);j=Job(**data["job"])
+                budget.reserve("daily_jobs")
+                emit(register(store,j,data["portal"]))
+        elif cmd=="resume-application":
+            with store.lock():emit(resume_job(store,args.id))
+        elif cmd=="browser-login":
+            row=store.row(args.id)
+            if not row or store.previously_submitted(args.id) or row["status"] not in {"AWAITING_LOGIN","AWAITING_USER"}:raise ValueError("No pending personal browser handoff")
+            j=Job(**json.loads(row["job"]));p=store.get("profile");rule=store.get("portal:"+j.id)
+            if not auth_base(store,p,j):raise ValueError("Active browser policy required")
+            if rule:
+                validate_portal(j,rule);login_url=rule.get("login_url",rule["application_url"])
+            else:
+                from .models import canonical
+                detail=store.get("browser_stage:"+args.id,{})
+                if not detail.get("link_evidence") or not detail.get("url"):raise ValueError("Verified sign-in handoff required")
+                login_url=canonical(detail["url"])
+            host=PlaywrightHost(store,headless=False,site=login_url)
+            if host.revoked():raise ValueError("Site connection revoked; reconnect explicitly first")
+            if not host.capabilities()["interactive_login"]:
+                emit({"handoff_required":True,"url":login_url,"reason":"This host has no interactive display. Use the same authorized persistent browser profile on an interactive host; do not copy cookies or passwords."});return
+            # Site-level lock only during personal login, so other employers keep moving.
+            with host:
+                page=host.context.new_page()
+                page.goto(login_url,wait_until="domcontentloaded")
+                input("Complete only required personal login/signup/MFA/consent in the browser; do not submit. Press Enter when done: ")
+            with store.lock():
+                if host.revoked() or not auth_base(store,store.get("profile"),j):raise ValueError("Policy or site access revoked/expired; do not resume")
+                emit(resume_job(store,args.id))
+        elif cmd in {"host-open","host-form","host-intent","host-receipt"}:
+            from . import hostbridge
+            with store.lock():
+                fn={"host-open":hostbridge.start,"host-form":hostbridge.form,"host-intent":hostbridge.intent,"host-receipt":hostbridge.receipt}[cmd]
+                emit(fn(store,args.id) if cmd=="host-open" else fn(store,args.id,read(args.file)))
+        elif cmd=="run-once":
+            if not 1<=args.minutes<=180:raise ValueError("One-time window must be 1-180 minutes")
+            p=store.get("profile");a=store.get("authorization",{})
+            if not p or not a.get("enabled") or a.get("execution")!="browser" or dt(a["expires"])<=now():raise ValueError("Active browser policy required")
+            with store.lock():
+                start=now();temp={"start":start.isoformat(),"end":min(start+timedelta(minutes=args.minutes),dt(a["expires"])).isoformat()}
+                store.put("one_time_window",temp)
+                if args.native_host:
+                    emit({"one_time_window":temp,"note":"Trusted native host may discover and run staged browser operations until this cutoff. Same daily caps; no unattended hosting implied."})
+                else:
+                    try:emit(run_discovery(store,True,locked=True,temporary=temp))
+                    finally:store.put("one_time_window",None)
+
         elif cmd in {"settings","schedule","limits"}:
             cfg=store.get("config",{});p=store.get("profile")
             if not p: raise ValueError("Onboard first")
@@ -218,6 +345,8 @@ def main(argv=None):
             profile=store.get("profile")
             if not profile: raise ValueError("Onboard first")
             w=window_for(store.get("config",{}),profile); current=active_window(w,now()) if w else None
+            temp=store.get("one_time_window")
+            if temp and dt(temp["start"])<=now()<dt(temp["end"]):current=(dt(temp["start"]),dt(temp["end"]))
             nxt=next_start(w,now()) if w else None
             emit({"allowed":bool(current and not store.get("paused",False)),"window_end":current[1].isoformat() if current else None,"next_start":nxt.isoformat() if nxt else None,"note":"Do not use host discovery outside this window; host model/tool usage is not metered by runtime."})
         elif cmd=="cost":
@@ -246,7 +375,11 @@ def main(argv=None):
             emit({"configured":True,"previous_submission_authorization_revoked":True})
         elif cmd=="authorize":
             a=validate_policy(read(args.file),store.get("profile",{}))
-            store.put("authorization",a);emit({"authorized":True})
+            with store.transaction():
+                store.put("authorization",a)
+                if a.get("execution")=="browser":
+                    cfg=store.get("config",{});cfg["scheduled_execute"]=True;store.put("config",cfg);store.put("completed_window",None)
+            emit({"authorized":True,"execution":a.get("execution","integration")})
         elif cmd=="confirm-job":
             a=read(args.file); row=store.row(a["id"])
             if not row or not a.get("evidence"): raise ValueError("Recorded job and independent review evidence required")
@@ -264,9 +397,11 @@ def main(argv=None):
             with store.lock(), store.transaction():
                 for item in data:
                     job=Job(**item["job"])
-                    if not item.get("evidence") or not item.get("application_id"): raise ValueError("History needs independently confirmed evidence and application ID")
+                    if job.source in {"mock","fixture"} or not item.get("evidence") or not item.get("application_id"): raise ValueError("History needs independently confirmed evidence and application ID")
                     jid=store.find(job)
-                    if jid and store.row(jid)["status"] in {"SUBMITTED","INTERVIEW","ASSESSMENT","OFFER","REJECTED","CLOSED"}: continue
+                    if jid and store.row(jid)["status"] in {"SUBMITTED","INTERVIEW","ASSESSMENT","OFFER","REJECTED","CLOSED"}:
+                        for key in job.keys():store.db.execute("INSERT OR IGNORE INTO aliases VALUES (?,?)",(key,jid))
+                        continue
                     if not jid: jid=store.record(job,"SUBMITTED",{"history":True})
                     store.update(jid,"SUBMITTED",{"application_id":item["application_id"],"evidence":item["evidence"],"confirmed":True,"simulated":False})
             emit({"history_imported":True})
@@ -281,7 +416,7 @@ def main(argv=None):
             if skills: letter+=f" My confirmed skills include {skills}."
             letter+=f" I would welcome the opportunity to discuss how my background aligns with the role.\n\nThank you for your consideration.\n{profile['name']}"
             emit({"draft_only":True,"cover_letter":letter,"original_cv_unchanged":True,"application_url":job.url})
-        elif cmd=="discover": emit(run_discovery(store,args.execute))
+        elif cmd=="discover": emit(run_discovery(store,args.execute or (not args.dry_run and store.get("authorization",{}).get("enabled") and store.get("config",{}).get("scheduled_execute",False))))
         elif cmd=="monitor": emit(run_monitor(store))
         elif cmd=="tick": emit(tick(store,args.workflow,args.force))
         elif cmd=="serve":
@@ -294,10 +429,10 @@ def main(argv=None):
                 if args.once: break
                 time.sleep(wait_seconds(store,["discovery","monitor"] if args.workflow=="both" else [args.workflow]))
         elif cmd=="demo": emit(demo(store))
-        elif cmd=="export": emit({"applications":store.rows(),"notifications":[dict(r) for r in store.db.execute("SELECT * FROM outbox")],"pending_actions":[dict(r) for r in store.db.execute("SELECT * FROM actions")]})
-        elif cmd=="status": emit({"schedule":store.get("config",{}).get("window"),"limits":store.get("config",{}).get("limits",DEFAULTS),"paused":store.get("paused",False),"authorization_enabled":store.get("authorization",{}).get("enabled",False),"email_consent":store.get("email_consent",False),"records":len(store.rows())})
+        elif cmd=="export": emit({"applications":store.rows(),"notifications":[dict(r) for r in store.db.execute("SELECT * FROM outbox")],"pending_actions":[dict(r) for r in store.db.execute("SELECT * FROM actions")],"browser_stages":{r["k"].split(":",1)[1]:json.loads(r["v"]) for r in store.db.execute("SELECT k,v FROM config WHERE k LIKE 'browser_stage:%'")}})
+        elif cmd=="status": emit({"schedule":store.get("config",{}).get("window"),"limits":store.get("config",{}).get("limits",DEFAULTS),"paused":store.get("paused",False),"authorization_enabled":store.get("authorization",{}).get("enabled",False),"email_consent":store.get("email_consent",False),"records":len(store.rows()),"application_states":{r[0]:r[1] for r in store.db.execute("SELECT status,COUNT(*) FROM jobs GROUP BY status")},"execution":store.get("authorization",{}).get("execution")})
         elif cmd in {"pause","resume"}: store.put("paused",cmd=="pause");emit({"paused":cmd=="pause"})
-        elif cmd=="revoke": store.put("authorization",{"enabled":False});emit({"revoked":True})
+        elif cmd=="revoke": store.put("authorization",{"enabled":False});store.put("one_time_window",None);emit({"revoked":True})
         elif cmd=="delete":
             with store.lock():
                 store.close()

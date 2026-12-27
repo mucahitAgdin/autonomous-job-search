@@ -1,6 +1,6 @@
 {
   "boards": [],
-  "himalayas": true,
+  "himalayas": false,
   "window": {
     "start": "15:00",
     "end": "18:00",
@@ -13,7 +13,7 @@
       "sat",
       "sun"
     ],
-    "timezone": "Europe/Istanbul"
+    "timezone": "UTC"
   },
   "limits": {
     "batch_size": 25,
@@ -27,6 +27,5 @@
   },
   "monitor_interval_minutes": 60,
   "email_window": null,
-  "scheduled_execute": false,
-  "email_provider": "gmail"
+  "scheduled_execute": false
 }

@@ -1,0 +1,8 @@
+{
+  "$schema":"https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name":"autonomous-job-search",
+  "version":"0.4.0",
+  "description":"Private candidate-authorized job search, browser execution and application tracking.",
+  "license":"MIT",
+  "extensions":{"com.openai":{"onboardingSkill":"./skills/autonomous-job-search/SKILL.md","interface":{"displayName":"Autonomous Job Search","shortDescription":"Private job search and permitted applications","longDescription":"Uses a separately installed private MCP runtime and supported browser; no universal application access.","category":"Productivity","capabilities":["Read","Write"]}}}
+}

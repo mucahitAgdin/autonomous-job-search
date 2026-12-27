@@ -1,0 +1,233 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": [
+    "job",
+    "portal"
+  ],
+  "properties": {
+    "job": {
+      "type": "object",
+      "required": [
+        "employer",
+        "title",
+        "source",
+        "url",
+        "employer_domain",
+        "employer_verified",
+        "verified",
+        "active",
+        "source_evidence",
+        "eligibility_evidence",
+        "eligibility_confirmed",
+        "countries",
+        "mode",
+        "employment"
+      ],
+      "properties": {
+        "employer": {
+          "type": "string",
+          "minLength": 1
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "source": {
+          "enum": [
+            "official",
+            "greenhouse",
+            "lever",
+            "ashby"
+          ]
+        },
+        "url": {
+          "type": "string",
+          "format": "uri"
+        },
+        "employer_domain": {
+          "type": "string"
+        },
+        "employer_verified": {
+          "const": true
+        },
+        "verified": {
+          "const": true
+        },
+        "active": {
+          "const": true
+        },
+        "source_evidence": {
+          "type": "string",
+          "minLength": 1
+        },
+        "eligibility_evidence": {
+          "type": "string",
+          "minLength": 1
+        },
+        "eligibility_confirmed": {
+          "const": true
+        },
+        "countries": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string"
+          }
+        },
+        "mode": {
+          "enum": [
+            "remote",
+            "hybrid",
+            "on-site",
+            "onsite"
+          ]
+        },
+        "employment": {
+          "type": "string"
+        },
+        "industry": {
+          "type": "string"
+        },
+        "seniority": {
+          "type": "string"
+        }
+      }
+    },
+    "portal": {
+      "type": "object",
+      "required": [
+        "listing_signature",
+        "official_careers_url",
+        "application_url",
+        "automation_permitted",
+        "restriction_evidence",
+        "link_evidence",
+        "expires",
+        "form_id",
+        "job_marker",
+        "submit_label",
+        "fields",
+        "field_labels",
+        "required"
+      ],
+      "properties": {
+        "listing_signature": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "official_careers_url": {
+          "type": "string",
+          "format": "uri"
+        },
+        "application_url": {
+          "type": "string",
+          "format": "uri"
+        },
+        "login_url": {
+          "type": "string",
+          "format": "uri"
+        },
+        "automation_permitted": {
+          "const": true
+        },
+        "restriction_evidence": {
+          "type": "string",
+          "minLength": 1
+        },
+        "link_evidence": {
+          "type": "string",
+          "minLength": 1
+        },
+        "expires": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "form_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,99}$"
+        },
+        "job_marker": {
+          "type": "string",
+          "minLength": 1
+        },
+        "submit_label": {
+          "type": "string",
+          "minLength": 1
+        },
+        "receipt_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,99}$"
+        },
+        "receipt_pattern": {
+          "type": "string",
+          "maxLength": 250
+        },
+        "fields": {
+          "type": "object",
+          "minProperties": 1,
+          "maxProperties": 50,
+          "additionalProperties": {
+            "type": "string",
+            "pattern": "^(name|first_name|last_name|email|phone|resume|answer:.+)$"
+          }
+        },
+        "field_labels": {
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          }
+        },
+        "required": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string"
+          }
+        },
+        "native_only": {
+          "type": "boolean"
+        },
+        "receipt_mode": {
+          "enum": [
+            "pattern",
+            "host_observed"
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "receipt_mode"
+            ],
+            "properties": {
+              "receipt_mode": {
+                "const": "host_observed"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "native_only"
+            ],
+            "properties": {
+              "native_only": {
+                "const": true
+              }
+            }
+          },
+          "else": {
+            "required": [
+              "receipt_id",
+              "receipt_pattern"
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,129 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": [
+    "lease",
+    "status"
+  ],
+  "properties": {
+    "lease": {
+      "type": "string"
+    },
+    "status": {
+      "enum": [
+        "ready",
+        "login",
+        "user_action",
+        "unsupported",
+        "unavailable"
+      ]
+    },
+    "url": {
+      "type": "string",
+      "format": "uri"
+    },
+    "reason": {
+      "type": "string",
+      "maxLength": 400
+    },
+    "form_action": {
+      "type": "string",
+      "format": "uri"
+    },
+    "method": {
+      "enum": [
+        "post",
+        "native"
+      ]
+    },
+    "job_marker": {
+      "type": "string"
+    },
+    "form_id": {
+      "type": "string"
+    },
+    "submit_label": {
+      "type": "string"
+    },
+    "visible": {
+      "const": true
+    },
+    "receipt_present": {
+      "const": false
+    },
+    "submit_override": {
+      "const": false
+    },
+    "controls": {
+      "type": "array",
+      "maxItems": 100,
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "label",
+          "type",
+          "required"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "required": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    "personally_completed": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "filled_verified": {
+      "type": "boolean"
+    },
+    "filled_fields": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "action_evidence": {
+      "type": "string"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "ready"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "url",
+          "form_action",
+          "method",
+          "job_marker",
+          "form_id",
+          "submit_label",
+          "visible",
+          "receipt_present",
+          "submit_override",
+          "controls"
+        ]
+      }
+    }
+  ]
+}

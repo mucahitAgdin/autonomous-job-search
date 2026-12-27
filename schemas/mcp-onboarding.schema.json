@@ -1,0 +1,14 @@
+{
+  "$schema":"https://json-schema.org/draft/2020-12/schema",
+  "title":"MCP onboarding proposal input (trusted client)",
+  "type":"object",
+  "required":["profile","schedule","limits","policy"],
+  "additionalProperties":false,
+  "properties":{
+    "profile":{"type":"object","description":"Confirmed candidate facts; private runtime CV file path. No candidate ID or credentials.","required":["name","email","country","timezone","roles","skills","work_authorized","modes","employment_types"]},
+    "schedule":{"type":"object","required":["start","end","days","timezone"]},
+    "limits":{"type":"object"},
+    "policy":{"type":"object","additionalProperties":false,"properties":{"enable":{"type":"boolean"},"days":{"type":"integer","minimum":1,"maximum":90},"employer_domains":{"type":"array","items":{"type":"string"}},"verified_employers_only":{"type":"boolean"},"share_fields":{"type":"array","items":{"enum":["name","first_name","last_name","email","phone","resume","answers"]}}}},
+    "email":{"type":["object","null"]}
+  }
+}

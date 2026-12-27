@@ -1,0 +1,1 @@
+{"name":"ajs-local","interface":{"displayName":"Autonomous Job Search Local"},"plugins":[{"name":"autonomous-job-search","source":{"source":"local","path":"./"},"policy":{"installation":"AVAILABLE","authentication":"ON_INSTALL"},"category":"Productivity"}]}
